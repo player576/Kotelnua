@@ -51,7 +51,9 @@ def parse_meteo(html: str) -> dict:
     visitors = find_int(r"Visitor\s*counter\s*[:\-]?\s*(\d+)")
 
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    has_values = any(v is not None for v in (air_temp, humidity, water_temp, pressure_hpa, pressure_mmhg))
+    has_values = any(
+        v is not None for v in (air_temp, humidity, water_temp, pressure_hpa, pressure_mmhg)
+    )
 
     return {
         "online": has_values,
@@ -90,6 +92,8 @@ def main() -> None:
         fresh = parse_meteo(html)
 
         if fresh["online"]:
+            if fresh["visitors"] is None and previous.get("visitors") is not None:
+                fresh["visitors"] = previous.get("visitors")
             push_json(firebase_url, fresh)
             print("Saved fresh data:", json.dumps(fresh, ensure_ascii=False))
             return
@@ -98,7 +102,6 @@ def main() -> None:
     except Exception as exc:
         error_msg = str(exc)
 
-    # Датчик недоступен: сохраняем старые показатели, если они были, но ставим online: false
     fallback = {
         "online": False,
         "airTemp": previous.get("airTemp"),
@@ -118,4 +121,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-        
+    
