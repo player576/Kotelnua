@@ -1,1 +1,82 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Мониторинг — Сушка Новая</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div>
+        <div class="eyebrow">SMALL METEO • 91.218.193.119:41035</div>
+        <h1>Сушка Новая</h1>
+      </div>
+      <div class="controls">
+        <span class="status-pill" id="statusPill">АВТО: 60с</span>
+        <button class="btn" id="refreshBtn" type="button">Обновить сейчас</button>
+      </div>
+    </header>
+
+    <section class="banner level-normal" id="levelBanner">
+      <div class="banner-main">
+        <span class="badge" id="levelBadge">НОРМА</span>
+        <strong id="levelText">Ожидание данных...</strong>
+      </div>
+      <div class="meta">
+        <span>Обновлено: <strong id="lastUpdate">--:--:--</strong></span>
+        <span>След. опрос через: <strong id="countdown">60</strong>с</span>
+      </div>
+    </section>
+
+    <main class="grid">
+      <article class="metric-card">
+        <div class="metric-label">ТЕМП. ВОЗДУХА</div>
+        <div class="metric-value" id="airTemp">--.-<span class="unit">°C</span></div>
+        <div class="metric-sub">Влажность: <strong id="humidity">--</strong><span class="unit">%</span></div>
+      </article>
+
+      <article class="metric-card">
+        <div class="metric-label">ТЕМП. ВОДЫ</div>
+        <div class="metric-value" id="waterTemp">--.-<span class="unit">°C</span></div>
+        <div class="metric-sub">Контур теплоносителя</div>
+      </article>
+
+      <article class="metric-card">
+        <div class="metric-label">АТМ. ДАВЛЕНИЕ</div>
+        <div class="metric-value" id="pressureMmhg">---<span class="unit">mmHg</span></div>
+        <div class="metric-sub"><strong id="pressureHpa">----</strong> <span class="unit">hPa</span></div>
+      </article>
+
+      <article class="metric-card">
+        <div class="metric-label">СОСТОЯНИЕ ИСТОЧНИКА</div>
+        <div class="metric-value small-val" id="sourceState">Ожидание</div>
+        <div class="metric-sub">Визитов на устройстве: <strong id="visitors">--</strong></div>
+      </article>
+    </main>
+
+    <section class="thresholds-card">
+      <h2>Пороги контроля температуры</h2>
+      <div class="thresholds-grid">
+        <div class="th-item">
+          <span>Воздух (норма)</span>
+          <strong>10.0°C – 50.0°C</strong>
+        </div>
+        <div class="th-item">
+          <span>Вода (норма)</span>
+          <strong>25.0°C – 85.0°C</strong>
+        </div>
+        <div class="th-item">
+          <span>Интервал опроса</span>
+          <strong>каждые 60 сек</strong>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+  </html>
 
