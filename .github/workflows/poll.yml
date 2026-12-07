@@ -1,1 +1,25 @@
+name: Poll Small Meteo to Firebase
 
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  run-parser:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch and push JSON
+        env:
+          METEO_SOURCE_URL: ${{ secrets.METEO_SOURCE_URL }}
+          FIREBASE_JSON_URL: ${{ secrets.FIREBASE_JSON_URL }}
+        run: python scripts/parser.py
+        
