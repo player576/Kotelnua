@@ -31,6 +31,24 @@ const els = {
 let secondsLeft = CONFIG.pollIntervalSec;
 let lastCachedData = null;
 
+function toValidNum(val) {
+  if (val === null || val === undefined || val === "") return NaN;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+function hasAnyMetric(data) {
+  if (!data || typeof data !== "object") return false;
+  return [
+    data.airTemp,
+    data.humidity,
+    data.waterTemp,
+    data.pressureHpa,
+    data.pressureMmhg,
+    data.visitors,
+  ].some((v) => v !== null && v !== undefined && v !== "");
+}
+
 function setBanner(type, badge, text) {
   els.levelBanner.className = `banner ${type}`;
   els.levelBadge.textContent = badge;
@@ -38,37 +56,39 @@ function setBanner(type, badge, text) {
 }
 
 function renderMetrics(data) {
-  const air = Number(data.airTemp);
-  const hum = Number(data.humidity);
-  const water = Number(data.waterTemp);
-  const hpa = Number(data.pressureHpa);
-  const mmhg =
-    data.pressureMmhg !== undefined && data.pressureMmhg !== null
-      ? Number(data.pressureMmhg)
-      : Number.isFinite(hpa)
-      ? Math.round(hpa * 0.75006)
-      : NaN;
+  const air = toValidNum(data.airTemp);
+  const hum = toValidNum(data.humidity);
+  const water = toValidNum(data.waterTemp);
+  const hpa = toValidNum(data.pressureHpa);
+  const rawMmhg = toValidNum(data.pressureMmhg);
+  const mmhg = Number.isFinite(rawMmhg)
+    ? rawMmhg
+    : Number.isFinite(hpa)
+    ? Math.round(hpa * 0.75006)
+    : NaN;
+  const vis = toValidNum(data.visitors);
 
   els.airTemp.innerHTML = `${Number.isFinite(air) ? air.toFixed(1) : "--.-"}<span class="unit">°C</span>`;
   els.humidity.textContent = Number.isFinite(hum) ? hum : "--";
   els.waterTemp.innerHTML = `${Number.isFinite(water) ? water.toFixed(1) : "--.-"}<span class="unit">°C</span>`;
   els.pressureMmhg.innerHTML = `${Number.isFinite(mmhg) ? mmhg : "---"}<span class="unit">mmHg</span>`;
   els.pressureHpa.textContent = Number.isFinite(hpa) ? hpa : "----";
-  els.visitors.textContent = data.visitors ?? "--";
+  els.visitors.textContent = Number.isFinite(vis) ? vis : "--";
 }
 
 function renderData(data, fromFetchError = false) {
-  const sourceToShow = data && (data.airTemp !== null || data.waterTemp !== null || data.pressureHpa !== null)
-    ? data
-    : lastCachedData;
-
-  if (sourceToShow) {
-    lastCachedData = { ...lastCachedData, ...sourceToShow };
-    renderMetrics(sourceToShow);
+  if (hasAnyMetric(data)) {
+    lastCachedData = { ...lastCachedData, ...data };
+    renderMetrics(lastCachedData);
+  } else if (lastCachedData) {
+    renderMetrics(lastCachedData);
   }
 
   const isOnline = Boolean(data && data.online === true && !fromFetchError);
-  const savedTime = (data && (data.lastSuccessAt || data.updatedAt)) || (lastCachedData && (lastCachedData.lastSuccessAt || lastCachedData.updatedAt)) || "--:--:--";
+  const savedTime =
+    (data && (data.lastSuccessAt || data.updatedAt)) ||
+    (lastCachedData && (lastCachedData.lastSuccessAt || lastCachedData.updatedAt)) ||
+    "--:--:--";
 
   els.lastUpdate.textContent = savedTime;
 
@@ -77,12 +97,12 @@ function renderData(data, fromFetchError = false) {
     els.statusPill.className = "status-pill";
     els.statusPill.textContent = `АВТО: ${CONFIG.pollIntervalSec}с`;
 
-    const air = Number(data.airTemp);
-    const water = Number(data.waterTemp);
+    const air = toValidNum(data.airTemp);
+    const water = toValidNum(data.waterTemp);
 
-    if (water > CONFIG.limits.waterMax || air > CONFIG.limits.airMax) {
+    if ((Number.isFinite(water) && water > CONFIG.limits.waterMax) || (Number.isFinite(air) && air > CONFIG.limits.airMax)) {
       setBanner("level-bad", "ПЕРЕГРЕВ", "Превышен верхний порог температуры!");
-    } else if (water < CONFIG.limits.waterMin || air < CONFIG.limits.airMin) {
+    } else if ((Number.isFinite(water) && water < CONFIG.limits.waterMin) || (Number.isFinite(air) && air < CONFIG.limits.airMin)) {
       setBanner("level-cold", "НИЗКИЙ УРОВЕНЬ", "Температура ниже рабочего минимума.");
     } else {
       setBanner("level-normal", "НОРМА", "Все параметры в рабочем диапазоне");
@@ -90,7 +110,6 @@ function renderData(data, fromFetchError = false) {
     return;
   }
 
-  // Датчик недоступен или нет связи: показываем старые данные и предупреждаем
   els.sourceState.textContent = "Нет связи (архив)";
   els.statusPill.className = "status-pill error";
   els.statusPill.textContent = "СТАРЫЕ ДАННЫЕ";
@@ -110,7 +129,11 @@ async function pollNow() {
     els.statusPill.className = "status-pill error";
     els.statusPill.textContent = "НЕТ URL";
     els.sourceState.textContent = "Настройка";
-    setBanner("level-warn", "НЕ ЗАДАНА ПЕРЕМЕННАЯ", "Добавь FIREBASE_JSON_URL в Vercel Environment Variables и сделай Redeploy.");
+    setBanner(
+      "level-warn",
+      "НЕ ЗАДАНА ПЕРЕМЕННАЯ",
+      "Добавь FIREBASE_JSON_URL в Vercel Environment Variables и сделай Redeploy."
+    );
     return;
   }
 
@@ -136,4 +159,4 @@ setInterval(() => {
     els.countdown.textContent = secondsLeft;
   }
 }, 1000);
-               
+  
