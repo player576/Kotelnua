@@ -29,6 +29,7 @@ const els = {
 };
 
 let secondsLeft = CONFIG.pollIntervalSec;
+let lastCachedData = null;
 
 function setBanner(type, badge, text) {
   els.levelBanner.className = `banner ${type}`;
@@ -36,22 +37,17 @@ function setBanner(type, badge, text) {
   els.levelText.textContent = text;
 }
 
-function renderData(data) {
-  if (!data || data.online === false) {
-    els.statusPill.className = "status-pill error";
-    els.statusPill.textContent = "ОФЛАЙН";
-    els.sourceState.textContent = "Нет связи";
-    setBanner("level-warn", "НЕТ СВЯЗИ", data?.error || "Датчик не отвечает");
-    return;
-  }
-
+function renderMetrics(data) {
   const air = Number(data.airTemp);
   const hum = Number(data.humidity);
   const water = Number(data.waterTemp);
   const hpa = Number(data.pressureHpa);
-  const mmhg = data.pressureMmhg !== undefined && data.pressureMmhg !== null
-    ? Number(data.pressureMmhg)
-    : (Number.isFinite(hpa) ? Math.round(hpa * 0.75006) : NaN);
+  const mmhg =
+    data.pressureMmhg !== undefined && data.pressureMmhg !== null
+      ? Number(data.pressureMmhg)
+      : Number.isFinite(hpa)
+      ? Math.round(hpa * 0.75006)
+      : NaN;
 
   els.airTemp.innerHTML = `${Number.isFinite(air) ? air.toFixed(1) : "--.-"}<span class="unit">°C</span>`;
   els.humidity.textContent = Number.isFinite(hum) ? hum : "--";
@@ -59,19 +55,51 @@ function renderData(data) {
   els.pressureMmhg.innerHTML = `${Number.isFinite(mmhg) ? mmhg : "---"}<span class="unit">mmHg</span>`;
   els.pressureHpa.textContent = Number.isFinite(hpa) ? hpa : "----";
   els.visitors.textContent = data.visitors ?? "--";
-  els.sourceState.textContent = "Онлайн";
-  els.lastUpdate.textContent = data.updatedAt || new Date().toLocaleTimeString("ru-RU");
+}
 
-  els.statusPill.className = "status-pill";
-  els.statusPill.textContent = `АВТО: ${CONFIG.pollIntervalSec}с`;
+function renderData(data, fromFetchError = false) {
+  const sourceToShow = data && (data.airTemp !== null || data.waterTemp !== null || data.pressureHpa !== null)
+    ? data
+    : lastCachedData;
 
-  if (water > CONFIG.limits.waterMax || air > CONFIG.limits.airMax) {
-    setBanner("level-bad", "ПЕРЕГРЕВ", "Превышен верхний порог температуры!");
-  } else if (water < CONFIG.limits.waterMin || air < CONFIG.limits.airMin) {
-    setBanner("level-cold", "НИЗКИЙ УРОВЕНЬ", "Температура ниже рабочего минимума.");
-  } else {
-    setBanner("level-normal", "НОРМА", "Все параметры в рабочем диапазоне");
+  if (sourceToShow) {
+    lastCachedData = { ...lastCachedData, ...sourceToShow };
+    renderMetrics(sourceToShow);
   }
+
+  const isOnline = Boolean(data && data.online === true && !fromFetchError);
+  const savedTime = (data && (data.lastSuccessAt || data.updatedAt)) || (lastCachedData && (lastCachedData.lastSuccessAt || lastCachedData.updatedAt)) || "--:--:--";
+
+  els.lastUpdate.textContent = savedTime;
+
+  if (isOnline) {
+    els.sourceState.textContent = "Онлайн";
+    els.statusPill.className = "status-pill";
+    els.statusPill.textContent = `АВТО: ${CONFIG.pollIntervalSec}с`;
+
+    const air = Number(data.airTemp);
+    const water = Number(data.waterTemp);
+
+    if (water > CONFIG.limits.waterMax || air > CONFIG.limits.airMax) {
+      setBanner("level-bad", "ПЕРЕГРЕВ", "Превышен верхний порог температуры!");
+    } else if (water < CONFIG.limits.waterMin || air < CONFIG.limits.airMin) {
+      setBanner("level-cold", "НИЗКИЙ УРОВЕНЬ", "Температура ниже рабочего минимума.");
+    } else {
+      setBanner("level-normal", "НОРМА", "Все параметры в рабочем диапазоне");
+    }
+    return;
+  }
+
+  // Датчик недоступен или нет связи: показываем старые данные и предупреждаем
+  els.sourceState.textContent = "Нет связи (архив)";
+  els.statusPill.className = "status-pill error";
+  els.statusPill.textContent = "СТАРЫЕ ДАННЫЕ";
+
+  const reason = fromFetchError
+    ? "Ошибка загрузки данных с сервера"
+    : "Датчик не отвечает (возможно, нет света). Показаны последние сохранённые данные.";
+
+  setBanner("level-warn", "ВНИМАНИЕ: СТАРЫЕ ДАННЫЕ", `${reason} Актуально на: ${savedTime}`);
 }
 
 async function pollNow() {
@@ -90,12 +118,9 @@ async function pollNow() {
     const res = await fetch(CONFIG.dataUrl, { cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    renderData(data);
+    renderData(data, false);
   } catch (err) {
-    els.statusPill.className = "status-pill error";
-    els.statusPill.textContent = "ОШИБКА";
-    els.sourceState.textContent = "Нет связи";
-    setBanner("level-warn", "ОШИБКА ЗАПРОСА", err.message);
+    renderData(lastCachedData, true);
   }
 }
 
@@ -111,3 +136,4 @@ setInterval(() => {
     els.countdown.textContent = secondsLeft;
   }
 }, 1000);
+               
