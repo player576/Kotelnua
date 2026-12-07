@@ -1,4 +1,6 @@
 {
-  "buildCommand": "node -e \"const fs=require('fs'); const url=process.env.FIREBASE_JSON_URL||''; fs.writeFileSync('config.js', 'window.METEO_CONFIG = ' + JSON.stringify({ dataUrl: url, pollIntervalSec: 60 }) + ';\\n');\""
+  "buildCommand": "node -e \"const fs=require('fs'); const url=process.env.FIREBASE_JSON_URL||''; fs.writeFileSync('config.js', 'window.METEO_CONFIG = ' + JSON.stringify({ dataUrl: url, pollIntervalSec: 60 }) + ';\\n');\"",
+  "outputDirectory": "."
 }
+
 
