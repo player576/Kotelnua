@@ -2,11 +2,11 @@ name: Poll Small Meteo to Firebase
 
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "*/3 * * * *"
   workflow_dispatch:
 
 jobs:
-  run-parser:
+  poll:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -15,11 +15,10 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.11"
 
-      - name: Fetch and push JSON
+      - name: Run parser
         env:
-          METEO_SOURCE_URL: ${{ secrets.METEO_SOURCE_URL }}
+          METEO_SOURCE_URL: http://91.218.193.119:41035
           FIREBASE_JSON_URL: ${{ secrets.FIREBASE_JSON_URL }}
         run: python scripts/parser.py
-        
