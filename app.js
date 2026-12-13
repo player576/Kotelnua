@@ -9,7 +9,7 @@ const CONFIG = {
       : 60,
   limits: {
     airMin: 10,
-    airMax: 50,
+    airMax: 70,
     waterMin: 25,
     waterMax: 85,
   },
