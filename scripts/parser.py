@@ -5,120 +5,163 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 from html import unescape
+from urllib.parse import urlsplit, urlunsplit
 
 
-def fetch_html(url: str) -> str:
-    req = urllib.request.Request(url, headers={"User-Agent": "SmallMeteoBot/1.0"})
-    with urllib.request.urlopen(req, timeout=12) as resp:
-        raw = resp.read()
+FIELDS = ("airTemp", "humidity", "waterTemp", "pressureHpa", "pressureMmhg")
+HEADERS = {
+    "User-Agent": "SmallMeteoBot/1.1",
+    "Cache-Control": "no-cache, no-store",
+    "Pragma": "no-cache",
+}
+
+
+def utc_now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def fetch_html(url):
+    parts = urlsplit(url)
+    if parts.path in ("", "/"):
+        url = urlunsplit(parts._replace(path="/index.htm"))
+
+    request = urllib.request.Request(url, headers=HEADERS)
+    with urllib.request.urlopen(request, timeout=15) as response:
+        raw = response.read()
+        charset = response.headers.get_content_charset()
+
+    if not charset:
+        match = re.search(
+            br"""charset\s*=\s*["']?([\w-]+)""",
+            raw[:4096],
+            re.I,
+        )
+        charset = match.group(1).decode("ascii") if match else None
+
+    if charset:
+        return raw.decode(charset)
+
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
-        return raw.decode("cp1251", errors="ignore")
+        return raw.decode("cp1251")
 
 
-def get_existing_json(firebase_url: str) -> dict:
-    try:
-        with urllib.request.urlopen(firebase_url, timeout=10) as resp:
-            raw = resp.read().decode("utf-8", errors="ignore").strip()
-            if not raw or raw == "null":
-                return {}
-            parsed = json.loads(raw)
-            return parsed if isinstance(parsed, dict) else {}
-    except Exception:
-        return {}
-
-
-def parse_meteo(html: str) -> dict:
-    cleaned = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", html, flags=re.S | re.I)
-    text = unescape(re.sub(r"<[^>]+>", "\n", cleaned))
-    lines = [re.sub(r"\s+", " ", ln).strip() for ln in text.splitlines() if ln.strip()]
-    joined = "\n".join(lines)
-
-    def find_float(pattern: str):
-        m = re.search(pattern, joined, flags=re.I | re.S)
-        return float(m.group(1).replace(",", ".")) if m else None
-
-    def find_int(pattern: str):
-        m = re.search(pattern, joined, flags=re.I | re.S)
-        return int(m.group(1)) if m else None
-
-    air_temp = find_float(r"ТЕМП\s*/\s*ВЛАЖ\.?\s*.*?(-?\d+(?:[.,]\d+)?)\s*°?C")
-    humidity = find_int(r"ТЕМП\s*/\s*ВЛАЖ\.?\s*.*?-?\d+(?:[.,]\d+)?\s*°?C\s*(\d+)\s*%")
-    water_temp = find_float(r"ТЕМП\.?\s*ВОДЫ\s*.*?(-?\d+(?:[.,]\d+)?)\s*°?C")
-    pressure_hpa = find_int(r"АТМ\.?\s*ДАВЛ\.?\s*.*?(\d+)\s*hPa")
-    pressure_mmhg = find_int(r"АТМ\.?\s*ДАВЛ\.?\s*.*?(\d+)\s*mmHg")
-    visitors = find_int(r"Visitor\s*counter\s*[:\-]?\s*(\d+)")
-
-    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    has_values = any(
-        v is not None for v in (air_temp, humidity, water_temp, pressure_hpa, pressure_mmhg)
+def parse_meteo(html):
+    cleaned = re.sub(
+        r"<!--.*?-->|<(script|style)\b[^>]*>.*?</\1\s*>",
+        " ",
+        html,
+        flags=re.S | re.I,
     )
+    text = unescape(re.sub(r"<[^>]+>", " ", cleaned))
+    text = re.sub(r"\s+", " ", text).replace("−", "-")
 
-    return {
-        "online": has_values,
-        "airTemp": air_temp,
-        "humidity": humidity,
-        "waterTemp": water_temp,
-        "pressureHpa": pressure_hpa,
-        "pressureMmhg": pressure_mmhg,
-        "visitors": visitors,
-        "updatedAt": now_str,
-        "lastSuccessAt": now_str if has_values else None,
-        "unixTs": int(time.time()),
+    # Каждый показатель ищется только внутри своего раздела.
+    headings = re.compile(
+        r"(?P<air>ТЕМП\s*/\s*ВЛАЖ\.?)|"
+        r"(?P<water>ТЕМП\.?\s*ВОДЫ)|"
+        r"(?P<pressure>АТМ\.?\s*ДАВЛ\.?)|"
+        r"(?P<visitors>Visitor\s*counter\s*[:\-]?)",
+        re.I,
+    )
+    matches = list(headings.finditer(text))
+    sections = {}
+    for index, match in enumerate(matches):
+        end = (
+            matches[index + 1].start()
+            if index + 1 < len(matches)
+            else len(text)
+        )
+        sections[match.lastgroup] = text[match.end():end]
+
+    def number(section, unit):
+        pattern = r"(?<![\w.,+\-])([+\-]?\d+(?:[.,]\d+)?)\s*" + unit
+        match = re.search(pattern, sections.get(section, ""), re.I)
+        return float(match.group(1).replace(",", ".")) if match else None
+
+    values = {
+        "airTemp": number("air", r"°?\s*[CС]\b"),
+        "humidity": number("air", r"%"),
+        "waterTemp": number("water", r"°?\s*[CС]\b"),
+        "pressureHpa": number("pressure", r"hPa\b"),
+        "pressureMmhg": number("pressure", r"mmHg\b"),
     }
 
+    humidity = values["humidity"]
+    if humidity is not None and not 0 <= humidity <= 100:
+        values["humidity"] = None
 
-def push_json(firebase_url: str, payload: dict) -> None:
-    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(
+    for field in ("pressureHpa", "pressureMmhg"):
+        if values[field] is not None and values[field] <= 0:
+            values[field] = None
+
+    visitor = re.match(r"\s*(\d+)\b", sections.get("visitors", ""))
+    complete = all(values[field] is not None for field in FIELDS)
+    now = utc_now()
+
+    return dict(
+        values,
+        online=complete,
+        visitors=int(visitor.group(1)) if visitor else None,
+        updatedAt=now,
+        lastSuccessAt=now if complete else None,
+        unixTs=int(time.time()),
+    )
+
+
+def push_json(firebase_url, payload):
+    body = json.dumps(
+        payload, ensure_ascii=False, allow_nan=False
+    ).encode("utf-8")
+
+    # Обновляем указанные поля, сохраняя остальные данные узла.
+    request = urllib.request.Request(
         firebase_url,
         data=body,
-        headers={"Content-Type": "application/json"},
-        method="PUT",
+        headers={"Content-Type": "application/json; charset=utf-8"},
+        method="PATCH",
     )
-    with urllib.request.urlopen(req, timeout=12) as resp:
-        resp.read()
+    with urllib.request.urlopen(request, timeout=15) as response:
+        response.read()
 
 
-def main() -> None:
-    source_url = os.environ.get("METEO_SOURCE_URL", "http://91.218.193.119:41035")
+def main():
+    source_url = os.environ.get(
+        "METEO_SOURCE_URL",
+        "http://91.218.193.119:41035/index.htm",
+    )
     firebase_url = os.environ["FIREBASE_JSON_URL"]
-    previous = get_existing_json(firebase_url)
-    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+    if not urlsplit(firebase_url).path.endswith(".json"):
+        raise ValueError(
+            "FIREBASE_JSON_URL должен указывать на узел Firebase "
+            "с окончанием .json"
+        )
 
     try:
-        html = fetch_html(source_url)
-        fresh = parse_meteo(html)
-
-        if fresh["online"]:
-            if fresh["visitors"] is None and previous.get("visitors") is not None:
-                fresh["visitors"] = previous.get("visitors")
-            push_json(firebase_url, fresh)
-            print("Saved fresh data:", json.dumps(fresh, ensure_ascii=False))
-            return
-
-        error_msg = "Страница открылась, но показатели не распознаны"
+        fresh = parse_meteo(fetch_html(source_url))
+        missing = [field for field in FIELDS if fresh[field] is None]
+        if missing:
+            raise ValueError("Неполные показания: " + ", ".join(missing))
     except Exception as exc:
-        error_msg = str(exc)
+        # Последние успешные показания остаются в Firebase.
+        # Обновляется только статус попытки получения данных.
+        payload = {
+            "online": False,
+            "error": str(exc),
+            "updatedAt": utc_now(),
+            "unixTs": int(time.time()),
+        }
+    else:
+        payload = dict(fresh, error=None)
+        if payload["visitors"] is None:
+            del payload["visitors"]
 
-    fallback = {
-        "online": False,
-        "airTemp": previous.get("airTemp"),
-        "humidity": previous.get("humidity"),
-        "waterTemp": previous.get("waterTemp"),
-        "pressureHpa": previous.get("pressureHpa"),
-        "pressureMmhg": previous.get("pressureMmhg"),
-        "visitors": previous.get("visitors"),
-        "lastSuccessAt": previous.get("lastSuccessAt") or previous.get("updatedAt"),
-        "updatedAt": now_str,
-        "unixTs": int(time.time()),
-        "error": error_msg,
-    }
-    push_json(firebase_url, fallback)
-    print("Sensor offline, kept cached values:", json.dumps(fallback, ensure_ascii=False))
+    # Ошибка записи в Firebase не меняет статус исправного датчика.
+    push_json(firebase_url, payload)
+    print(json.dumps(payload, ensure_ascii=False))
 
 
 if __name__ == "__main__":
     main()
-    
